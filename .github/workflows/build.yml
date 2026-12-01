@@ -22,6 +22,7 @@ jobs:
       - name: Create project files
         run: |
           mkdir -p app/src/main/java/com/example/calnotes
+          mkdir -p app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26
 
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
@@ -50,8 +51,8 @@ jobs:
                   applicationId 'com.example.calnotes'
                   minSdk 26
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '2.0'
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -69,9 +70,14 @@ jobs:
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
               <application
                   android:label="Календарь заметок"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
                   android:allowBackup="true"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
-                  <activity android:name=".MainActivity" android:exported="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
@@ -85,6 +91,54 @@ jobs:
                   </receiver>
               </application>
           </manifest>
+          EOF
+
+          cat > app/src/main/res/drawable/ic_bg.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <gradient
+                  android:type="linear"
+                  android:angle="315"
+                  android:startColor="#2E8BA6"
+                  android:centerColor="#6B3F6E"
+                  android:endColor="#E0985A"/>
+          </shape>
+          EOF
+
+          cat > app/src/main/res/drawable/ic_fg.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#F2FFFFFF"
+                  android:pathData="M30,38 h48 a6,6 0 0 1 6,6 v30 a6,6 0 0 1 -6,6 h-48 a6,6 0 0 1 -6,-6 v-30 a6,6 0 0 1 6,-6 z"/>
+              <path
+                  android:fillColor="#FFD27A"
+                  android:pathData="M30,38 h48 a6,6 0 0 1 6,6 v6 h-60 v-6 a6,6 0 0 1 6,-6 z"/>
+              <path
+                  android:fillColor="#FFFFFF"
+                  android:pathData="M38,32 h4 v12 h-4 z"/>
+              <path
+                  android:fillColor="#FFFFFF"
+                  android:pathData="M66,32 h4 v12 h-4 z"/>
+              <path
+                  android:strokeColor="#2F6F6A"
+                  android:strokeWidth="5"
+                  android:strokeLineCap="round"
+                  android:strokeLineJoin="round"
+                  android:pathData="M42,66 L51,74 L68,58"/>
+          </vector>
+          EOF
+
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_bg"/>
+              <foreground android:drawable="@drawable/ic_fg"/>
+          </adaptive-icon>
           EOF
 
           cd app/src/main/java/com/example/calnotes
@@ -222,10 +276,14 @@ jobs:
           package com.example.calnotes;
 
           import android.Manifest;
+          import android.animation.ArgbEvaluator;
+          import android.animation.ValueAnimator;
           import android.app.Activity;
           import android.app.TimePickerDialog;
           import android.content.pm.PackageManager;
+          import android.graphics.Color;
           import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
           import android.os.Build;
           import android.os.Bundle;
           import android.view.*;
@@ -234,158 +292,174 @@ jobs:
           import java.util.*;
 
           public class MainActivity extends Activity {
+              static final String[] MONTHS = {"Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"};
+              static final String[] MONTHS_GEN = {"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"};
+              static final String[] DAYS = {"Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"};
+              static final String[] DOW = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
+              static final int YELLOW = 0xFFFFD27A;
+              static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+              static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+
               long selDay;
+              Calendar month;
               int hour = 9, minute = 0;
-              LinearLayout box;
-              TextView dateLabel;
+              LinearLayout grid, notesBox;
+              TextView monthTitle, dayTitle;
               EditText input;
               Button timeBtn;
+              GradientDrawable bg;
+              ValueAnimator anim;
+
+              int dp(int v) {
+                  return Math.round(v * getResources().getDisplayMetrics().density);
+              }
+
+              GradientDrawable glass(int radiusDp) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(0x33FFFFFF);
+                  g.setCornerRadius(dp(radiusDp));
+                  g.setStroke(dp(1), 0x44FFFFFF);
+                  return g;
+              }
+
+              TextView text(int sp, int color, boolean bold) {
+                  TextView t = new TextView(this);
+                  t.setTextSize(sp);
+                  t.setTextColor(color);
+                  if (bold) t.setTypeface(null, Typeface.BOLD);
+                  return t;
+              }
+
+              LinearLayout card() {
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  l.setBackground(glass(28));
+                  l.setPadding(dp(16), dp(16), dp(16), dp(16));
+                  return l;
+              }
+
+              Button pill(String label) {
+                  Button b = new Button(this);
+                  b.setText(label);
+                  b.setAllCaps(false);
+                  b.setTextColor(Color.WHITE);
+                  b.setTextSize(16);
+                  b.setBackground(glass(28));
+                  b.setStateListAnimator(null);
+                  b.setPadding(dp(20), dp(12), dp(20), dp(12));
+                  return b;
+              }
+
+              void add(LinearLayout parent, View v, int topDp) {
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+                  lp.topMargin = dp(topDp);
+                  parent.addView(v, lp);
+              }
 
               @Override
-              protected void onCreate(Bundle b) {
-                  super.onCreate(b);
+              protected void onCreate(Bundle s) {
+                  super.onCreate(s);
                   if (Build.VERSION.SDK_INT >= 33
                           && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                       requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
                   }
                   selDay = dayStart(System.currentTimeMillis());
+                  month = Calendar.getInstance();
+                  month.setTimeInMillis(selDay);
+                  month.set(Calendar.DAY_OF_MONTH, 1);
+
+                  FrameLayout frame = new FrameLayout(this);
+                  bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                          new int[]{0xFF2E8BA6, 0xFF3B2F63, 0xFFC9845A});
+                  frame.setBackground(bg);
 
                   ScrollView sv = new ScrollView(this);
+                  sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
-                  root.setPadding(32, 64, 32, 32);
+                  root.setPadding(dp(20), dp(24), dp(20), dp(40));
                   sv.addView(root);
+                  frame.addView(sv, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-                  TextView title = new TextView(this);
-                  title.setText("📅 Календарь заметок");
-                  title.setTextSize(22);
-                  title.setTypeface(null, Typeface.BOLD);
+                  TextView title = text(32, Color.WHITE, true);
+                  title.setText("Календарь заметок");
                   root.addView(title);
+                  TextView sub = text(14, 0xB3FFFFFF, false);
+                  sub.setText("Выбери день и добавь напоминание");
+                  add(root, sub, 4);
 
-                  CalendarView cal = new CalendarView(this);
-                  cal.setOnDateChangeListener((v, y, m, d) -> {
-                      Calendar c = Calendar.getInstance();
-                      c.clear();
-                      c.set(y, m, d);
-                      selDay = c.getTimeInMillis();
-                      refresh();
+                  LinearLayout calCard = card();
+                  LinearLayout head = new LinearLayout(this);
+                  head.setGravity(Gravity.CENTER_VERTICAL);
+                  TextView prev = text(28, Color.WHITE, true);
+                  prev.setText("‹");
+                  prev.setPadding(dp(16), 0, dp(16), 0);
+                  TextView next = text(28, Color.WHITE, true);
+                  next.setText("›");
+                  next.setPadding(dp(16), 0, dp(16), 0);
+                  monthTitle = text(18, Color.WHITE, true);
+                  monthTitle.setGravity(Gravity.CENTER);
+                  head.addView(prev);
+                  head.addView(monthTitle, new LinearLayout.LayoutParams(0, WRAP, 1f));
+                  head.addView(next);
+                  prev.setOnClickListener(v -> {
+                      month.add(Calendar.MONTH, -1);
+                      buildGrid();
                   });
-                  root.addView(cal);
+                  next.setOnClickListener(v -> {
+                      month.add(Calendar.MONTH, 1);
+                      buildGrid();
+                  });
+                  calCard.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-                  dateLabel = new TextView(this);
-                  dateLabel.setTextSize(18);
-                  dateLabel.setPadding(0, 24, 0, 8);
-                  root.addView(dateLabel);
+                  LinearLayout dow = new LinearLayout(this);
+                  for (String d : DOW) {
+                      TextView t = text(13, 0x99FFFFFF, false);
+                      t.setText(d);
+                      t.setGravity(Gravity.CENTER);
+                      dow.addView(t, new LinearLayout.LayoutParams(0, WRAP, 1f));
+                  }
+                  add(calCard, dow, 12);
 
-                  box = new LinearLayout(this);
-                  box.setOrientation(LinearLayout.VERTICAL);
-                  root.addView(box);
+                  grid = new LinearLayout(this);
+                  grid.setOrientation(LinearLayout.VERTICAL);
+                  add(calCard, grid, 4);
+                  add(root, calCard, 20);
 
+                  LinearLayout notesCard = card();
+                  dayTitle = text(20, YELLOW, true);
+                  notesCard.addView(dayTitle);
+                  notesBox = new LinearLayout(this);
+                  notesBox.setOrientation(LinearLayout.VERTICAL);
+                  add(notesCard, notesBox, 8);
+                  add(root, notesCard, 16);
+
+                  LinearLayout addCard = card();
                   input = new EditText(this);
                   input.setHint("Что напомнить?");
-                  root.addView(input);
+                  input.setHintTextColor(0x99FFFFFF);
+                  input.setTextColor(Color.WHITE);
+                  input.setTextSize(16);
+                  input.setBackground(glass(20));
+                  input.setPadding(dp(16), dp(14), dp(16), dp(14));
+                  addCard.addView(input, new LinearLayout.LayoutParams(MATCH, WRAP));
 
                   LinearLayout row = new LinearLayout(this);
-                  timeBtn = new Button(this);
-                  timeBtn.setText("09:00");
+                  timeBtn = pill("09:00");
                   timeBtn.setOnClickListener(v -> new TimePickerDialog(this, (tp, h, mi) -> {
                       hour = h;
                       minute = mi;
                       timeBtn.setText(String.format(Locale.getDefault(), "%02d:%02d", h, mi));
                   }, hour, minute, true).show());
-                  Button add = new Button(this);
-                  add.setText("Добавить");
-                  add.setOnClickListener(v -> addNote());
-                  row.addView(timeBtn);
-                  row.addView(add);
-                  root.addView(row);
+                  Button addBtn = pill("Добавить");
+                  addBtn.setOnClickListener(v -> addNote());
+                  LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(WRAP, WRAP);
+                  tl.rightMargin = dp(10);
+                  row.addView(timeBtn, tl);
+                  row.addView(addBtn, new LinearLayout.LayoutParams(0, WRAP, 1f));
+                  add(addCard, row, 12);
+                  add(root, addCard, 16);
 
-                  setContentView(sv);
-                  refresh();
-              }
-
-              static long dayStart(long t) {
-                  Calendar c = Calendar.getInstance();
-                  c.setTimeInMillis(t);
-                  c.set(Calendar.HOUR_OF_DAY, 0);
-                  c.set(Calendar.MINUTE, 0);
-                  c.set(Calendar.SECOND, 0);
-                  c.set(Calendar.MILLISECOND, 0);
-                  return c.getTimeInMillis();
-              }
-
-              void addNote() {
-                  String t = input.getText().toString().trim();
-                  if (t.isEmpty()) return;
-                  Calendar c = Calendar.getInstance();
-                  c.setTimeInMillis(selDay);
-                  c.set(Calendar.HOUR_OF_DAY, hour);
-                  c.set(Calendar.MINUTE, minute);
-                  c.set(Calendar.SECOND, 0);
-                  c.set(Calendar.MILLISECOND, 0);
-                  if (c.getTimeInMillis() <= System.currentTimeMillis()) {
-                      Toast.makeText(this, "Это время уже прошло", Toast.LENGTH_SHORT).show();
-                      return;
-                  }
-                  Note n = new Note();
-                  n.id = System.currentTimeMillis();
-                  n.when = c.getTimeInMillis();
-                  n.text = t;
-                  List<Note> l = Store.all(this);
-                  l.add(n);
-                  Store.save(this, l);
-                  Store.schedule(this, n);
-                  input.setText("");
-                  Toast.makeText(this, "Напоминание создано", Toast.LENGTH_SHORT).show();
-                  refresh();
-              }
-
-              void refresh() {
-                  dateLabel.setText(new SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(new Date(selDay)));
-                  box.removeAllViews();
-                  Calendar e = Calendar.getInstance();
-                  e.setTimeInMillis(selDay);
-                  e.add(Calendar.DAY_OF_MONTH, 1);
-                  long end = e.getTimeInMillis();
-                  List<Note> l = Store.all(this);
-                  Collections.sort(l, (x, y) -> Long.compare(x.when, y.when));
-                  boolean any = false;
-                  for (final Note n : l) {
-                      if (n.when < selDay || n.when >= end) continue;
-                      any = true;
-                      LinearLayout r = new LinearLayout(this);
-                      r.setGravity(Gravity.CENTER_VERTICAL);
-                      TextView tv = new TextView(this);
-                      tv.setTextSize(16);
-                      tv.setText(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(n.when)) + "  " + n.text);
-                      tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                      Button del = new Button(this);
-                      del.setText("✕");
-                      del.setOnClickListener(v -> {
-                          Store.cancel(this, n);
-                          List<Note> all = Store.all(this);
-                          all.removeIf(z -> z.id == n.id);
-                          Store.save(this, all);
-                          refresh();
-                      });
-                      r.addView(tv);
-                      r.addView(del);
-                      box.addView(r);
-                  }
-                  if (!any) {
-                      TextView empty = new TextView(this);
-                      empty.setText("Заметок на этот день нет");
-                      empty.setTextColor(0xFF888888);
-                      box.addView(empty);
-                  }
-              }
-          }
-          EOF
-      - name: Build APK
-        run: gradle assembleDebug --no-daemon
-      - name: Publish APK to Releases
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release create "build-${{ github.run_number }}" app/build/outputs/apk/debug/app-debug.apk --title "Build ${{ github.run_number }}" --notes "Debug APK"
+                  setContentView(frame);
+                  buildGrid();
+    
